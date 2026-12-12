@@ -1,4 +1,4 @@
-import { CalendarDays, ChartNoAxesCombined, ClipboardList, CreditCard, Users } from "lucide-react";
+import { CalendarDays, BarChart3, ClipboardList, CreditCard, Users } from "lucide-react";
 
 const modules = [
   { label: "Employees", detail: "Team profiles and commission settings", icon: Users },
