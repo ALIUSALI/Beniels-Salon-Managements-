@@ -115,10 +115,7 @@ Attendance statuses include present, absent, late, half-day, approved leave, and
 - Preserve financial history with audited corrections and reversals rather than silent edits or deletes.
 
 ## Current implementation status
-
-This commit establishes the Next.js application foundation, a starter dashboard, Supabase SSR client helpers, a unit test example, a Playwright smoke test, and a GitHub Actions quality workflow. The actual salon workflows, database schema, migrations, authentication screens, and authorization policies are not implemented yet.
-
-A generated npm lockfile still needs to be committed. The environment used to prepare this scaffold could not reach the npm registry, so a valid dependency-resolved `package-lock.json` could not be generated here. Run `npm install` from the project root and commit the resulting lockfile before treating dependency installation and CI as reproducible.
+The application now includes the SalonFlow dashboard shell, protected Supabase route middleware, authentication screen, employee, attendance, service, transaction, payment, report, and settings routes, and an initial Supabase PostgreSQL migration with RLS foundations. Live workflows require environment variables and the migration to be applied to a Supabase project.
 
 ## Roadmap
 
