@@ -108,7 +108,7 @@ select throws_ok(
 select throws_ok(
   $$select public.change_salon_member_role(auth.uid(), 'admin', null)$$,
   'P0001',
-  'you cannot assign a role to yourself',
+  'self role changes are not allowed',
   'an owner cannot elevate their own role through the membership RPC'
 );
 
@@ -444,7 +444,7 @@ select is(
 select throws_ok(
   $$select public.record_receipt(
     (select id from public.service_transactions where idempotency_key = 'other-salon-service-key-001'),
-    1, 'cross-salon-receipt-key-001', 'Cash', null
+    1, 'cross-salon-receipt-key-0001', 'Cash', null
   )$$,
   'P0001',
   'transaction not found in this salon',
