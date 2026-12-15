@@ -2,29 +2,47 @@ import { BarChart3, CalendarDays, CreditCard, Users } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { redirect } from "next/navigation";
 
 export default async function Home() {
   const configured = isSupabaseConfigured();
   let charged = 0;
   let collected = 0;
+  let refunded = 0;
   let outstanding = 0;
   let commissions = 0;
 
   if (configured) {
     const supabase = await createClient();
-    const { data: transactions } = await supabase
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) redirect("/login");
+    const [profile, transactions, reversals] = await Promise.all([
+      supabase.from("profiles").select("salon_id").eq("id", user.id).maybeSingle(),
+      supabase
       .from("service_transactions")
-      .select("amount_charged,amount_paid,outstanding_balance,commission_amount");
-    (transactions ?? []).forEach((row) => {
-      charged += Number(row.amount_charged);
+      .select("id,amount_charged,amount_refunded,amount_paid,outstanding_balance,commission_amount"),
+      supabase.from("commission_reversals").select("transaction_id, amount")
+    ]);
+    if (profile.error || transactions.error || reversals.error) {
+      throw new Error(profile.error?.message ?? transactions.error?.message ?? reversals.error?.message);
+    }
+    if (!profile.data?.salon_id) redirect("/onboarding");
+    const reversedByTransaction = new Map<string, number>();
+    (reversals.data ?? []).forEach((row) => {
+      reversedByTransaction.set(row.transaction_id, (reversedByTransaction.get(row.transaction_id) ?? 0) + Number(row.amount));
+    });
+    (transactions.data ?? []).forEach((row) => {
+      charged += Number(row.amount_charged) - Number(row.amount_refunded);
       collected += Number(row.amount_paid);
+      refunded += Number(row.amount_refunded);
       outstanding += Number(row.outstanding_balance);
-      commissions += Number(row.commission_amount);
+      commissions += Number(row.commission_amount) - (reversedByTransaction.get(row.id) ?? 0);
     });
   }
 
   const metrics = [
-    { label: "Amount charged", value: money(charged), icon: BarChart3 },
+    { label: "Net service charges", value: money(charged), icon: BarChart3 },
+    { label: "Refunded", value: money(refunded), icon: CreditCard },
     { label: "Amount collected", value: money(collected), icon: CreditCard },
     { label: "Outstanding", value: money(outstanding), icon: BarChart3 },
     { label: "Employee commissions", value: money(commissions), icon: Users }
@@ -41,7 +59,7 @@ export default async function Home() {
         {!configured && (
           <section className="setup-banner" role="status">
             <strong>Connect your Supabase project</strong>
-            <p>Copy <code>.env.example</code> to <code>.env.local</code>, add your project URL and publishable key, then apply <code>supabase/migrations/20261213000000_initial_salonflow.sql</code>.</p>
+            <p>Copy <code>.env.example</code> to <code>.env.local</code>, add your project URL and publishable key, then apply the Supabase migrations in order.</p>
           </section>
         )}
         <section className="metric-grid" aria-label="Business summary">

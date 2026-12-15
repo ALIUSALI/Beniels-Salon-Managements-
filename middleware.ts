@@ -1,9 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { getSupabaseConfig } from "@/lib/supabase/config";
+
+function redirectWithCookies(url: URL, response: NextResponse) {
+  const redirectResponse = NextResponse.redirect(url);
+  response.cookies.getAll().forEach((cookie) => redirectResponse.cookies.set(cookie));
+  return redirectResponse;
+}
 
 export async function middleware(request: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const { url, key } = getSupabaseConfig();
   if (!url || !key) return NextResponse.next();
 
   const response = NextResponse.next({ request });
@@ -14,16 +20,35 @@ export async function middleware(request: NextRequest) {
     }
   });
   const { data: { user } } = await supabase.auth.getUser();
-  const isLogin = request.nextUrl.pathname === "/login";
-  if (!user && !isLogin) {
+  const path = request.nextUrl.pathname;
+  const isPublicRoute = path === "/login" || path === "/signup" || path === "/auth/callback";
+  if (!user && !isPublicRoute) {
     const login = request.nextUrl.clone();
     login.pathname = "/login";
-    return NextResponse.redirect(login);
+    return redirectWithCookies(login, response);
   }
-  if (user && isLogin) {
+  if (user && (path === "/login" || path === "/signup")) {
     const dashboard = request.nextUrl.clone();
     dashboard.pathname = "/";
-    return NextResponse.redirect(dashboard);
+    return redirectWithCookies(dashboard, response);
+  }
+  if (user && path !== "/auth/callback") {
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("salon_id")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!profile?.salon_id && path !== "/onboarding") {
+      const onboarding = request.nextUrl.clone();
+      onboarding.pathname = "/onboarding";
+      return redirectWithCookies(onboarding, response);
+    }
+    if (profile?.salon_id && path === "/onboarding") {
+      const dashboard = request.nextUrl.clone();
+      dashboard.pathname = "/";
+      return redirectWithCookies(dashboard, response);
+    }
   }
   return response;
 }

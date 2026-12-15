@@ -6,12 +6,20 @@ import { createService } from "@/app/actions";
 export default async function ServicesPage() {
   if (!isSupabaseConfigured()) return <Setup title="Services" />;
   const supabase = await createClient();
-  const { data: services } = await supabase.from("services").select("id, name, description, catalogue_price, is_active").order("name");
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return <Setup title="Services" />;
+  const [profile, servicesResult] = await Promise.all([
+    supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    supabase.from("services").select("id, name, description, catalogue_price, is_active").order("name")
+  ]);
+  if (profile.error || servicesResult.error) throw new Error(profile.error?.message ?? servicesResult.error?.message);
+  const services = servicesResult.data;
+  const canManageServices = profile.data?.role === "owner" || profile.data?.role === "admin";
 
   return (
     <div className="app-shell"><Sidebar /><main className="main-content">
       <header className="page-header"><div><p className="eyebrow">CATALOGUE</p><h1>Services</h1></div></header>
-      <section className="content-panel" style={{ marginBottom: 16 }}>
+      {canManageServices && <section className="content-panel" style={{ marginBottom: 16 }}>
         <form action={createService} className="form-grid">
           <label>Service name<input name="name" required /></label>
           <label>Catalogue price (KES)<input name="catalogue_price" type="number" min="0" step="0.01" /></label>
@@ -19,7 +27,7 @@ export default async function ServicesPage() {
           <input type="hidden" name="is_active" value="true" />
           <div className="form-actions"><button className="primary-button" type="submit">Add service</button></div>
         </form>
-      </section>
+      </section>}
       <section className="content-panel">
         {services?.length ? (
           <table className="data-table"><thead><tr><th>Service</th><th>Catalogue price</th><th>Status</th></tr></thead><tbody>

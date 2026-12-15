@@ -1,12 +1,18 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("error") === "confirmation") {
+      setError("Email confirmation failed. Request a new confirmation email and try again.");
+    }
+  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -31,6 +37,7 @@ export default function LoginPage() {
         <label>Password<input name="password" type="password" required /></label>
         {error && <p role="alert" style={{ color: "#9a4d62" }}>{error}</p>}
         <button className="primary-button" type="submit">Sign in</button>
+        <p>New to SalonFlow? <Link href="/signup">Create an account</Link></p>
       </form>
     </main>
   );
