@@ -163,6 +163,9 @@ alter table public.payments
   add constraint payments_id_salon_transaction_unique unique (id, salon_id, transaction_id),
   add constraint payments_idempotency_unique unique (salon_id, idempotency_key);
 
+alter table public.service_transactions
+  add constraint service_transactions_id_salon_unique unique (id, salon_id);
+
 create table public.commission_reversals (
   id uuid primary key default gen_random_uuid(),
   salon_id uuid not null references public.salons(id) on delete restrict,
@@ -197,7 +200,6 @@ alter table public.customers
   add constraint customers_id_salon_unique unique (id, salon_id);
 
 alter table public.service_transactions
-  add constraint service_transactions_id_salon_unique unique (id, salon_id),
   add constraint service_transactions_idempotency_unique unique (salon_id, idempotency_key);
 
 create unique index profiles_employee_id_unique
