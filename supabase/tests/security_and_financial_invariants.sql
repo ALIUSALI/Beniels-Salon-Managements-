@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 begin;
 
-select plan(65);
+select plan(80);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -323,6 +323,97 @@ select throws_ok(
   'manager cannot issue refunds'
 );
 
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+update public.employees
+set employment_status = 'inactive'
+where id = '20000000-0000-0000-0000-000000000001';
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
+select is(
+  public.current_salon_id(),
+  null::uuid,
+  'inactive manager has no active salon membership'
+);
+select is(
+  (select count(*) from public.customers),
+  0::bigint,
+  'inactive manager cannot read salon customers'
+);
+select is(
+  (select count(*) from public.employees),
+  0::bigint,
+  'inactive manager cannot read salon employees'
+);
+select is(
+  (select count(*) from public.services),
+  0::bigint,
+  'inactive manager cannot read salon services'
+);
+select is(
+  (select count(*) from public.service_transactions),
+  0::bigint,
+  'inactive manager cannot read salon transactions'
+);
+select is(
+  (select count(*) from public.payments),
+  0::bigint,
+  'inactive manager cannot read salon payments'
+);
+select throws_ok(
+  $$select public.record_receipt(
+    (select id from public.service_transactions where idempotency_key = 'employee-service-key-0001'),
+    1, 'inactive-manager-receipt-001', 'Cash', null
+  )$$,
+  'P0001',
+  'authenticated salon membership required',
+  'inactive manager cannot record a receipt'
+);
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+update public.employees
+set employment_status = 'inactive'
+where id = '20000000-0000-0000-0000-000000000002';
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000004', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
+select is(
+  public.current_salon_id(),
+  null::uuid,
+  'inactive employee has no active salon membership'
+);
+select is(
+  (select count(*) from public.service_transactions),
+  0::bigint,
+  'inactive employee cannot read transactions'
+);
+select is(
+  (select count(*) from public.payments),
+  0::bigint,
+  'inactive employee cannot read payments'
+);
+select throws_ok(
+  $$select public.record_receipt(
+    (select id from public.service_transactions where idempotency_key = 'employee-service-key-0001'),
+    1, 'inactive-employee-receipt-001', 'Cash', null
+  )$$,
+  'P0001',
+  'authenticated salon membership required',
+  'inactive employee cannot record a receipt'
+);
+select throws_ok(
+  $$select public.record_service_transaction(
+    '20000000-0000-0000-0000-000000000002',
+    '30000000-0000-0000-0000-000000000001',
+    1000, 0, 0, null, null, 'inactive-employee-service-001'
+  )$$,
+  'P0001',
+  'authenticated salon membership required',
+  'inactive employee cannot create a transaction'
+);
+
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000005', true);
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000005","role":"authenticated"}', true);
 select lives_ok(
@@ -334,6 +425,14 @@ select lives_ok(
   )$$,
   'second salon employee can create a transaction within their own tenant'
 );
+
+reset role;
+select set_config(
+  'test.cross_salon_receipt_id',
+  (select id::text from public.payments where idempotency_key = 'initial:other-salon-service-key-001'),
+  true
+);
+set local role authenticated;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
@@ -350,6 +449,15 @@ select throws_ok(
   'P0001',
   'transaction not found in this salon',
   'tenant cannot record a receipt against another salon transaction'
+);
+select throws_ok(
+  $$select public.record_refund(
+    current_setting('test.cross_salon_receipt_id')::uuid,
+    1, 'cross-salon-refund-key-001', 'Unauthorized cross-salon refund'
+  )$$,
+  'P0001',
+  'original receipt not found in this salon',
+  'tenant cannot refund another salon receipt'
 );
 select lives_ok(
   $$select public.record_refund(
@@ -443,12 +551,33 @@ select throws_ok(
   select salon_id, transaction_id, refund_payment_id, amount, reason
   from public.commission_reversals
   where refund_payment_id = (select id from public.payments where idempotency_key = 'owner-refund-key-0001')$$,
-  '23505',
-  'commission reversal cannot be duplicated for one refund'
+  '42501',
+  'permission denied for table commission_reversals',
+  'authenticated clients cannot directly insert commission reversals'
 );
 
 reset role;
 
+select is(
+  (select count(*)
+   from (values
+     ('public.service_transactions', 'INSERT'),
+     ('public.service_transactions', 'UPDATE'),
+     ('public.service_transactions', 'DELETE'),
+     ('public.transaction_items', 'INSERT'),
+     ('public.transaction_items', 'UPDATE'),
+     ('public.transaction_items', 'DELETE'),
+     ('public.payments', 'INSERT'),
+     ('public.payments', 'UPDATE'),
+     ('public.payments', 'DELETE'),
+     ('public.commission_reversals', 'INSERT'),
+     ('public.commission_reversals', 'UPDATE'),
+     ('public.commission_reversals', 'DELETE')
+   ) as grants(table_name, privilege)
+   where has_table_privilege('authenticated', table_name, privilege)),
+  0::bigint,
+  'authenticated clients cannot directly mutate financial records or commission reversals'
+);
 select is(
   (select count(*) from pg_catalog.pg_class
    where oid in (
@@ -472,6 +601,11 @@ select is(
   has_table_privilege('authenticated', 'public.profiles', 'UPDATE'),
   false,
   'authenticated clients cannot directly change profile roles or salon assignments'
+);
+select is(
+  has_table_privilege('authenticated', 'public.profiles', 'INSERT'),
+  false,
+  'authenticated clients cannot directly create profile assignments'
 );
 select is(
   has_table_privilege('authenticated', 'public.payments', 'UPDATE'),
